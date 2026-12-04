@@ -1,0 +1,353 @@
+<script>
+(function () {
+  'use strict';
+  // 外部から来た文字列(企業名など)は必ず textContent で描画する(innerHTML は使わない)
+
+  const state = { data: null, tab: '本選考', busy: false };
+  const $ = function (id) { return document.getElementById(id); };
+  const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+  const STAGE_TEXT = { current: '選考中', passed: '合格', rejected: '不合格', declined: '辞退', none: '未応募' };
+
+  /** 要素を作る。attrs の text は textContent、on* はイベント */
+  function el(tag, attrs, children) {
+    const e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      const v = attrs[k];
+      if (v === undefined || v === null || v === false) return;
+      if (k === 'text') e.textContent = v;
+      else if (k === 'class') e.className = v;
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else if (v === true) e.setAttribute(k, '');
+      else e.setAttribute(k, v);
+    });
+    (children || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+
+  function call(fn, args, onOk) {
+    state.busy = true;
+    setBusy(true);
+    const runner = google.script.run
+      .withSuccessHandler(function (r) { state.busy = false; setBusy(false); onOk(r); })
+      .withFailureHandler(function (err) {
+        state.busy = false; setBusy(false);
+        const msg = err && err.message ? err.message : String(err);
+        if (!$('editor').hidden) showFormError(msg); else toast(msg);
+      });
+    runner[fn].apply(runner, args);
+  }
+
+  function setBusy(b) {
+    ['sync', 'editor-save', 'add'].forEach(function (id) { $(id).disabled = b; });
+  }
+
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { t.hidden = true; }, 4000);
+  }
+
+  /** 'YYYY-MM-DD[THH:mm]' → '12/10(水) 14:00' */
+  function fmt(at) {
+    if (!at) return '';
+    const d = new Date(at.slice(0, 10) + 'T00:00:00');
+    let s = (d.getMonth() + 1) + '/' + d.getDate() + '(' + WEEK[d.getDay()] + ')';
+    if (at.length > 10) s += ' ' + at.slice(11);
+    return s;
+  }
+
+  function icon(url) {
+    // アイコンがなければ何も出さない(アイコンの列を使わない人もいるため、灰色の四角も出さない)
+    return /^https?:\/\//i.test(url || '') ? el('img', { src: url, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : null;
+  }
+
+  function companyIcon(name) {
+    const c = (state.data.companies || []).filter(function (x) { return x.name === name; })[0];
+    return icon(c && c.icon);
+  }
+
+  // ================================================================
+  //  一覧
+  // ================================================================
+
+  function render() {
+    const d = state.data;
+    $('title').textContent = state.tab;
+    $('sync-status').textContent = d.syncStatus || '';
+    document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === state.tab); });
+    const list = $('list');
+    list.textContent = '';
+    let cards = [];
+    if (state.tab === '本選考' || state.tab === 'インターン') {
+      const kind = d.kinds[state.tab];
+      const names = {};
+      kind.steps.forEach(function (s) { names[s.slot] = s.name; });
+      cards = kind.apps.map(function (a) {
+        const stageLabel = a.stage.slot ? names[a.stage.slot] + ' ' + STAGE_TEXT[a.stage.state] : '未応募';
+        return el('div', { class: 'card' + (a.closed ? ' closed' : ''), onclick: function () { openApplication(state.tab, a); } }, [
+          companyIcon(a.company),
+          el('div', { class: 'body' }, [
+            el('div', { class: 'name', text: a.company + (a.round ? '(' + a.round + ')' : '') }),
+            el('div', {}, [el('span', { class: 'badge ' + a.stage.state, text: stageLabel }), el('span', { class: 'sub', text: a.job || '' })]),
+            el('div', { class: 'sub', text: a.next ? '次: ' + a.next.label + ' ' + fmt(a.next.at) : '' }),
+          ]),
+        ]);
+      });
+    } else if (state.tab === '説明会') {
+      cards = d.briefings.map(function (b) {
+        return el('div', { class: 'card' + (b.closed ? ' closed' : ''), onclick: function () { openBriefing(b); } }, [
+          companyIcon(b.company),
+          el('div', { class: 'body' }, [
+            el('div', { class: 'name', text: b.company + ' ' + (b.name || '説明会') }),
+            el('div', {}, [el('span', { class: 'badge', text: b.status || '予約前' }), el('span', { class: 'sub', text: fmt(b.start) })]),
+          ]),
+        ]);
+      });
+    } else {
+      cards = d.companies.map(function (c) {
+        return el('div', { class: 'card', onclick: function () { openCompany(c); } }, [
+          icon(c.icon),
+          el('div', { class: 'body' }, [
+            el('div', { class: 'name', text: c.name }),
+            el('div', { class: 'sub', text: [c.priority ? '志望度 ' + c.priority : '', c.location].filter(Boolean).join(' / ') }),
+          ]),
+        ]);
+      });
+    }
+    if (!cards.length) list.appendChild(el('p', { class: 'muted center', text: 'まだありません。右下の ＋ から追加できます。' }));
+    cards.forEach(function (c) { list.appendChild(c); });
+  }
+
+  // ================================================================
+  //  入力欄の部品
+  // ================================================================
+
+  function field(label, input) { return el('label', {}, [label, input]); }
+  function textInput(name, value, attrs) { return el('input', Object.assign({ type: 'text', name: name, value: value || '' }, attrs || {})); }
+  function textArea(name, value) { const t = el('textarea', { name: name }); t.value = value || ''; return t; }
+  function select(name, values, value, blankLabel) {
+    const s = el('select', { name: name });
+    if (blankLabel !== undefined) s.appendChild(el('option', { value: '', text: blankLabel }));
+    values.forEach(function (v) { s.appendChild(el('option', { value: v, text: v })); });
+    s.value = value || '';
+    return s;
+  }
+  function datalist(id, values) {
+    const d = el('datalist', { id: id });
+    values.forEach(function (v) { d.appendChild(el('option', { value: v })); });
+    return d;
+  }
+  /** 日付と時刻の入力(時刻が空なら終日)。スマホではカレンダーと時計で選べる */
+  function dateTime(prefix, at) {
+    return el('div', { class: 'row' }, [
+      el('input', { type: 'date', name: prefix + 'Date', value: at ? at.slice(0, 10) : '' }),
+      el('input', { type: 'time', name: prefix + 'Time', value: at && at.length > 10 ? at.slice(11) : '' }),
+    ]);
+  }
+  function readDateTime(form, prefix, label, errors) {
+    const d = form.elements[prefix + 'Date'].value;
+    const t = form.elements[prefix + 'Time'].value;
+    if (!d && t) { errors.push(label + ': 時刻だけでなく日付も入れてください'); return ''; }
+    return d ? (t ? d + 'T' + t : d) : '';
+  }
+  function companySelect(value) {
+    return select('company', state.data.companies.map(function (c) { return c.name; }), value, '選んでください');
+  }
+
+  // ================================================================
+  //  編集画面
+  // ================================================================
+
+  let onSave = null;
+
+  function openEditor(title, build, save) {
+    $('editor-title').textContent = title;
+    $('editor-error').hidden = true;
+    const form = $('editor-form');
+    form.textContent = '';
+    build(form);
+    onSave = save;
+    $('editor').hidden = false;
+    $('editor').scrollTop = 0;
+  }
+  function closeEditor() { $('editor').hidden = true; onSave = null; }
+  function showFormError(msg) {
+    const e = $('editor-error');
+    e.textContent = msg;
+    e.hidden = false;
+    $('editor').scrollTop = 0;
+  }
+
+  function openApplication(kindName, a) {
+    const kind = state.data.kinds[kindName];
+    a = a || { targets: kind.defaultTargets.slice(), steps: {} };
+    openEditor(a.id ? a.company : kindName + 'を追加', function (form) {
+      const stepBlocks = {};
+      const checks = el('div', { class: 'checks' });
+      kind.steps.forEach(function (s) {
+        const cb = el('input', { type: 'checkbox', name: 'target', value: s.slot });
+        cb.checked = a.targets.indexOf(s.slot) !== -1;
+        cb.addEventListener('change', function () { stepBlocks[s.slot].hidden = !cb.checked; });
+        checks.appendChild(el('label', {}, [cb, s.name]));
+      });
+      const stepsBox = el('div');
+      kind.steps.forEach(function (s) {
+        const st = a.steps[s.slot] || {};
+        const p = 'step_' + s.slot + '_';
+        const block = el('div', { class: 'step' }, [
+          el('div', { class: 'step-title', text: s.name + (s.noEvent ? '(カレンダーには入りません)' : '') }),
+          dateTime(p + 'at', st.at),
+          s.endName ? field(s.endName, dateTime(p + 'end', a.periodEnd)) : null,
+          s.noEvent ? null : el('div', { class: 'row' }, [
+            field('形式', select(p + 'format', ['オンライン', '対面'], st.format, '—')),
+            field('URL', textInput(p + 'url', st.url, { type: 'url', inputmode: 'url' })),
+          ]),
+          field('メモ', textArea(p + 'memo', st.memo)),
+        ]);
+        block.hidden = a.targets.indexOf(s.slot) === -1;
+        stepBlocks[s.slot] = block;
+        stepsBox.appendChild(block);
+      });
+      form.appendChild(el('fieldset', {}, [
+        el('legend', { text: '応募' }),
+        field('会社', companySelect(a.company)),
+        el('div', { class: 'row' }, [
+          field('回', textInput('round', a.round, { list: 'rounds' })),
+          field('職種', textInput('job', a.job)),
+        ]),
+        datalist('rounds', state.data.roundValues),
+        field('受付開始', dateTime('recvStart', a.recvStart)),
+        field('受付終了', dateTime('recvEnd', a.recvEnd)),
+        field('受付終了が日付でない場合(例: 埋まり次第)', textInput('recvEndText', a.recvEndText)),
+        field('合否', select('result', state.data.resultValues, a.result, '選考中')),
+      ]));
+      form.appendChild(el('fieldset', {}, [el('legend', { text: '対象ステップ' }), checks, stepsBox]));
+      form.appendChild(el('fieldset', {}, [el('legend', { text: 'メモ' }), textArea('memo', a.memo)]));
+    }, function (form) {
+      const errors = [];
+      const targets = Array.prototype.filter.call(form.elements.target, function (c) { return c.checked; }).map(function (c) { return c.value; });
+      const steps = {};
+      let periodEnd = '';
+      kind.steps.forEach(function (s) {
+        if (targets.indexOf(s.slot) === -1) return;
+        const p = 'step_' + s.slot + '_';
+        steps[s.slot] = {
+          at: readDateTime(form, p + 'at', s.name, errors),
+          format: s.noEvent ? '' : form.elements[p + 'format'].value,
+          url: s.noEvent ? '' : form.elements[p + 'url'].value,
+          memo: form.elements[p + 'memo'].value,
+        };
+        if (s.endName) periodEnd = readDateTime(form, p + 'end', s.endName, errors);
+      });
+      const input = {
+        id: a.id || '',
+        company: form.elements.company.value,
+        round: form.elements.round.value,
+        job: form.elements.job.value,
+        recvStart: readDateTime(form, 'recvStart', '受付開始', errors),
+        recvEnd: readDateTime(form, 'recvEnd', '受付終了', errors),
+        recvEndText: form.elements.recvEndText.value,
+        targets: targets,
+        steps: steps,
+        periodEnd: periodEnd,
+        result: form.elements.result.value,
+        memo: form.elements.memo.value,
+      };
+      if (errors.length) return showFormError(errors.join('\n'));
+      call('apiSaveApplication', [kindName, input], function (data) { state.data = data; closeEditor(); render(); toast('保存しました'); });
+    });
+  }
+
+  function openBriefing(b) {
+    b = b || { status: '予約前' };
+    openEditor(b.id ? b.company + ' ' + (b.name || '説明会') : '説明会を追加', function (form) {
+      form.appendChild(el('fieldset', {}, [
+        el('legend', { text: '説明会' }),
+        field('会社', companySelect(b.company)),
+        field('名前', textInput('name', b.name, { placeholder: '会社説明会' })),
+        field('開始', dateTime('start', b.start)),
+        field('終了', dateTime('end', b.end)),
+        el('div', { class: 'row' }, [
+          field('形式', select('format', ['オンライン', '対面'], b.format, '—')),
+          field('状況', select('status', state.data.briefingStatusValues, b.status)),
+        ]),
+        field('URL', textInput('url', b.url, { type: 'url', inputmode: 'url' })),
+        field('メモ', textArea('memo', b.memo)),
+      ]));
+    }, function (form) {
+      const errors = [];
+      const input = {
+        id: b.id || '',
+        company: form.elements.company.value,
+        name: form.elements.name.value,
+        start: readDateTime(form, 'start', '開始', errors),
+        end: readDateTime(form, 'end', '終了', errors),
+        format: form.elements.format.value,
+        status: form.elements.status.value,
+        url: form.elements.url.value,
+        memo: form.elements.memo.value,
+      };
+      if (errors.length) return showFormError(errors.join('\n'));
+      call('apiSaveBriefing', [input], function (data) { state.data = data; closeEditor(); render(); toast('保存しました'); });
+    });
+  }
+
+  function openCompany(c) {
+    c = c || {};
+    openEditor(c.id ? c.name : '会社を追加', function (form) {
+      form.appendChild(el('fieldset', {}, [
+        el('legend', { text: '会社' }),
+        field('企業名(候補から選ぶと企業HP・アイコンが入ります)', textInput('name', c.name, { list: 'dictionary' })),
+        datalist('dictionary', state.data.dictionary),
+        field('企業HP(入れると企業名とアイコンを自動で探します)', textInput('homepage', c.homepage, { type: 'url', inputmode: 'url' })),
+        field('マイページ', textInput('mypage', c.mypage, { type: 'url', inputmode: 'url' })),
+        field('ログインID', textInput('loginId', c.loginId)),
+        el('div', { class: 'row' }, [
+          field('志望度', select('priority', ['高', '中', '低'], c.priority, '—')),
+          field('本社所在地', textInput('location', c.location)),
+        ]),
+        field('メモ', textArea('memo', c.memo)),
+      ]));
+    }, function (form) {
+      const input = {
+        id: c.id || '',
+        name: form.elements.name.value,
+        homepage: form.elements.homepage.value,
+        mypage: form.elements.mypage.value,
+        loginId: form.elements.loginId.value,
+        priority: form.elements.priority.value,
+        location: form.elements.location.value,
+        memo: form.elements.memo.value,
+      };
+      call('apiSaveCompany', [input], function (r) {
+        state.data = r.data; closeEditor(); render();
+        toast(['保存しました'].concat(r.notes || []).join('\n'));
+      });
+    });
+  }
+
+  // ================================================================
+  //  起動
+  // ================================================================
+
+  document.querySelectorAll('#tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { state.tab = b.dataset.tab; if (state.data) render(); window.scrollTo(0, 0); });
+  });
+  $('add').addEventListener('click', function () {
+    if (!state.data) return;
+    if (state.tab === '説明会') openBriefing(null);
+    else if (state.tab === '会社') openCompany(null);
+    else if (!state.data.companies.length) toast('先に「会社」タブで会社を追加してください');
+    else openApplication(state.tab, null);
+  });
+  $('editor-cancel').addEventListener('click', closeEditor);
+  $('editor-save').addEventListener('click', function () { if (onSave && !state.busy) onSave($('editor-form')); });
+  $('sync').addEventListener('click', function () {
+    call('apiSyncNow', [], function (r) { state.data = r.data; render(); toast(r.message); });
+  });
+
+  call('apiLoad', [], function (data) { state.data = data; render(); });
+})();
+</script>

@@ -1,0 +1,68 @@
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #202124; --muted: #5f6368; --line: #e0e3e7; --accent: #1a73e8;
+    --current: #fff2cc; --passed: #d9ead3; --rejected: #f4cccc; --declined: #b7b7b7; --none: #eceff1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  .bar {
+    position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 10px 12px; background: var(--card); border-bottom: 1px solid var(--line);
+  }
+  .bar h1, .bar h2 { margin: 0; font-size: 17px; }
+  .bar-right { display: flex; align-items: center; gap: 8px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 12px; color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.link { border: none; background: none; color: var(--accent); padding: 6px 0; }
+  button:disabled { opacity: .5; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .center { text-align: center; }
+  main { padding: 8px 12px; }
+  .card {
+    display: flex; gap: 10px; align-items: flex-start; background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 12px; margin: 8px 0;
+  }
+  .card.closed { opacity: .6; }
+  .card img, .card .noicon { width: 36px; height: 36px; border-radius: 8px; flex: none; object-fit: contain; background: var(--none); }
+  .card .body { flex: 1; min-width: 0; }
+  .card .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .sub { color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; margin-right: 6px; background: var(--none); }
+  .badge.current { background: var(--current); } .badge.passed { background: var(--passed); }
+  .badge.rejected { background: var(--rejected); } .badge.declined { background: var(--declined); }
+  .fab {
+    position: fixed; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); width: 52px; height: 52px;
+    border-radius: 50%; background: var(--accent); color: #fff; border: none; font-size: 26px; box-shadow: 0 2px 6px rgba(0,0,0,.25);
+  }
+  .tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--card); border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .tabs button { flex: 1; border: none; border-radius: 0; padding: 12px 0; color: var(--muted); background: none; }
+  .tabs button.active { color: var(--accent); font-weight: 600; }
+  .editor { position: fixed; inset: 0; z-index: 5; background: var(--bg); overflow-y: auto; }
+  form { padding: 8px 12px 40px; }
+  fieldset { border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin: 10px 0; padding: 8px 12px; }
+  legend { font-weight: 600; padding: 0 4px; }
+  label { display: block; margin: 8px 0; font-size: 13px; color: var(--muted); }
+  label > input, label > select, label > textarea { display: block; width: 100%; margin-top: 2px; }
+  input, select, textarea {
+    font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: #fff;
+  }
+  textarea { min-height: 64px; resize: vertical; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; min-width: 0; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .checks label { display: flex; align-items: center; gap: 4px; margin: 4px 0; color: var(--text); font-size: 14px; }
+  .step { border-left: 3px solid var(--accent); padding-left: 10px; margin: 10px 0; }
+  .step-title { font-weight: 600; font-size: 14px; }
+  .error { background: var(--rejected); color: #7a1c1c; padding: 10px 12px; white-space: pre-wrap; }
+  .toast {
+    position: fixed; left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 9;
+    background: #323232; color: #fff; padding: 10px 14px; border-radius: 10px; white-space: pre-wrap;
+  }
+</style>

@@ -1,0 +1,6 @@
+# 開発用のローカルファイル(リポジトリには含めない)
+docs/plans/
+reviews/
+.clasprc.json
+node_modules/
+.clasp.json
