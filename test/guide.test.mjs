@@ -23,3 +23,13 @@ test('使い方: メニュー名・設定の項目名は実物と同じ', () => 
     assert.ok(text.includes('「' + m + '」') || text.includes('→ ' + m), m);
   }
 });
+
+test('使い方: 一番上の版は CHANGELOG の最新の版と同じ', async () => {
+  const fs = await import('node:fs');
+  const log = fs.readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8');
+  const latest = log.match(/^## (\S+) \((\d{4}-\d{2}-\d{2})\)/m);
+  assert.ok(latest, 'CHANGELOG に版の見出しがない');
+  assert.equal(g.$('APP_VERSION'), latest[1]);
+  assert.equal(g.$('APP_VERSION_DATE'), latest[2]);
+  assert.ok(rows[1][1].includes('版: ' + latest[1]));
+});

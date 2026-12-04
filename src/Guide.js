@@ -15,6 +15,7 @@ function guideRows_() {
   const C = function (color, text) { return ['color', text, color]; };
   return [
     T('就活トラッカーの使い方'),
+    P('版: ' + APP_VERSION + '(' + APP_VERSION_DATE + ')。新しい版と変更点: https://github.com/TakebayashiNaoya/shukatsu-tracker/blob/master/CHANGELOG.md'),
     P('本選考・インターン・説明会の予定をこのシートに書くと、Google カレンダーの専用カレンダー「就活トラッカー」に自動で入ります(' + TRIGGER_INTERVAL_MINUTES + '分ごと)。'),
     P('予定はシートから作られます。カレンダー側で直しても、次の同期でシートの内容に戻ります。直すときはシートを直してください。'),
 

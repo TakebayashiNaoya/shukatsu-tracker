@@ -4,6 +4,10 @@
  * (トップレベルで参照すると、ファイルの読み込み順に依存してしまうため)。
  */
 
+/** この版の番号と日付(CHANGELOG.md と合わせる。使い方シートの一番上に出す) */
+const APP_VERSION = '1.0.0';
+const APP_VERSION_DATE = '2026-12-04';
+
 const TZ = 'Asia/Tokyo';
 const TZ_OFFSET = '+09:00';
 
